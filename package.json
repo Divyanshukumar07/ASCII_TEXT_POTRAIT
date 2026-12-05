@@ -1,0 +1,17 @@
+{
+  "name": "typographic-portrait-studio",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Custom animated typographic portrait studio",
+  "author": "Divyanshu Kumar",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "node --test tests/*.test.mjs"
+  },
+  "devDependencies": {
+    "vite": "^6.0.0"
+  }
+}

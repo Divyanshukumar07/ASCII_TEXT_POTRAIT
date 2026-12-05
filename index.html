@@ -2,27 +2,576 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Animated ASCII Portrait</title>
-  <link rel="stylesheet" href="style.css" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="Transform photographs into animated typographic portraits using custom text, words, symbols, and emojis — processed 100% locally in your browser." />
+  <title>Typographic Portrait Studio</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23101218'/%3E%3Ccircle cx='16' cy='12' r='5' stroke='%2338bdf8' stroke-width='2.2' fill='none'/%3E%3Cpath d='M8 25c1.5-4 4.5-6 8-6s6.5 2 8 6' stroke='%2338bdf8' stroke-width='2.2' stroke-linecap='round' fill='none'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="/src/styles/main.css" />
+  <link rel="stylesheet" href="/src/styles/components.css" />
+  <link rel="stylesheet" href="/src/styles/responsive.css" />
 </head>
 <body>
-  <canvas id="portrait" aria-label="An animated portrait drawn with ASCII characters"></canvas>
+  <div class="studio-shell">
+    <!-- Top Bar -->
+    <header class="studio-header">
+      <div class="brand-group">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 28 28" width="22" height="22" fill="none">
+            <rect x="2" y="2" width="24" height="24" rx="6" stroke="currentColor" stroke-width="1.6" opacity="0.55" />
+            <circle cx="14" cy="11.5" r="4" stroke="currentColor" stroke-width="1.6" />
+            <path d="M7.5 22c1.2-3.4 3.7-5 6.5-5s5.3 1.6 6.5 5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+          </svg>
+        </div>
+        <div class="brand-text">
+          <h1 class="brand-title">Typographic Portrait Studio</h1>
+          <span class="privacy-badge" title="All image processing runs locally inside your browser. Zero server uploads.">
+            <span class="privacy-dot" aria-hidden="true"></span>
+            100% Local &middot; Private
+          </span>
+        </div>
+      </div>
 
-  <!-- Shown only when no photo is embedded yet -->
-  <div id="welcome" hidden>
-    <h1>Animated ASCII Portrait</h1>
-    <p>Turn any photo into a living, breathing portrait made of characters.<br />
-       Your photo stays on your computer: nothing is uploaded.</p>
-    <label class="button">Choose a photo<input id="picker" type="file" accept="image/*" hidden /></label>
-    <p class="small">or drop one anywhere on this page</p>
+      <nav class="header-actions" aria-label="Primary actions">
+        <label class="btn btn-secondary" for="headerPhotoInput">
+          <span>Upload Photo</span>
+        </label>
+        <input id="headerPhotoInput" type="file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" hidden />
+
+        <button id="headerReplayBtn" class="btn btn-ghost" type="button" title="Replay reveal animation (R)" disabled>
+          Replay
+        </button>
+        <button id="headerResetBtn" class="btn btn-ghost" type="button" title="Reset all adjustments">
+          Reset
+        </button>
+        <button id="headerExportBtn" class="btn btn-primary" type="button" disabled>
+          Download PNG
+        </button>
+      </nav>
+    </header>
+
+    <!-- Main Studio Workspace -->
+    <main class="studio-workspace">
+      <!-- Left/Center Interactive Canvas Stage -->
+      <section class="preview-stage" id="previewStage" aria-label="Portrait preview canvas">
+        <canvas id="portraitCanvas" aria-label="Animated custom typographic portrait"></canvas>
+
+        <!-- Empty State Overlay -->
+        <div class="empty-state" id="emptyState">
+          <div class="dropzone-card" id="dropzoneCard">
+            <div class="dropzone-icon" aria-hidden="true">
+              <svg viewBox="0 0 36 36" width="34" height="34" fill="none">
+                <path d="M18 24V10m0 0-5 5m5-5 5 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+                <path d="M8 23.5v2.75A2.75 2.75 0 0 0 10.75 29h14.5A2.75 2.75 0 0 0 28 26.25V23.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+              </svg>
+            </div>
+            <h2>Create a Living Typographic Portrait</h2>
+            <p class="dropzone-subtitle">
+              Drop a photograph here or upload one from your device. Your photo is sculpted from your own words, symbols, and emojis &mdash; locally in your browser.
+            </p>
+            <div class="dropzone-actions">
+              <label class="btn btn-primary btn-lg" for="emptyPhotoInput">
+                Upload Photograph
+              </label>
+              <input id="emptyPhotoInput" type="file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" hidden />
+              <button id="demoPortraitBtn" class="btn btn-secondary btn-lg" type="button">
+                Try Demo Portrait
+              </button>
+            </div>
+            <p class="dropzone-meta">
+              Supports JPEG, PNG, and WebP up to 25 MB &middot; Nothing is uploaded to any server
+            </p>
+          </div>
+        </div>
+
+        <!-- Drop Feedback Overlay -->
+        <div class="drag-overlay" id="dragOverlay" hidden>
+          <div class="drag-overlay-inner">Drop image to render portrait</div>
+        </div>
+
+        <!-- Active Stage Floating HUD -->
+        <div class="stage-hud" id="stageHud" hidden>
+          <span class="hud-hint">Move cursor to spotlight &middot; Click to ripple</span>
+          <div class="hud-buttons">
+            <button id="hudPerfBtn" class="hud-pill" type="button" title="Toggle performance monitor (P)" hidden>
+              Perf
+            </button>
+            <button id="hudCalibBtn" class="hud-pill" type="button" title="Align eye centers and chin for blinking and gaze">
+              Align Eyes
+            </button>
+            <button id="hudGuideBtn" class="hud-pill" type="button" title="Toggle facial zone guides">
+              Guides
+            </button>
+          </div>
+        </div>
+
+        <!-- Development Performance Monitor -->
+        <aside class="perf-monitor" id="perfOverlay" aria-label="Rendering performance telemetry" hidden></aside>
+
+        <!-- Eye Calibration Banner -->
+        <div class="calib-banner" id="calibBanner" hidden>
+          <span id="calibPrompt">Step 1/3: Click the center of the left eye</span>
+          <div class="calib-actions">
+            <button id="calibConfirmBtn" class="btn btn-primary btn-sm" type="button" hidden>Confirm</button>
+            <button id="calibResetBtn" class="btn btn-secondary btn-sm" type="button" hidden>Reset</button>
+            <button id="calibCancelBtn" class="btn btn-ghost btn-sm" type="button">Cancel</button>
+          </div>
+        </div>
+
+        <!-- Status Toast -->
+        <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+      </section>
+
+      <!-- Right Studio Inspector Panel -->
+      <aside class="studio-panel" aria-label="Customization panel">
+        <div class="panel-scroll">
+          <!-- 1. Custom Text -->
+          <section class="panel-section">
+            <div class="section-header">
+              <h2>1. Custom Text</h2>
+              <span class="meta-pill" id="textMeta">0 glyphs</span>
+            </div>
+
+            <div class="field-group">
+              <label class="sr-only" for="textInput">Portrait text, words, symbols, or emojis</label>
+              <textarea
+                id="textInput"
+                class="text-editor"
+                rows="3"
+                maxlength="400"
+                spellcheck="false"
+                placeholder="Enter names, sentences, symbols, or emojis..."
+              ></textarea>
+              <div class="preset-chips" id="textPresets" aria-label="Quick text presets"></div>
+            </div>
+          </section>
+
+          <!-- 2. Distribution Mode -->
+          <section class="panel-section">
+            <div class="section-header">
+              <h2>2. Distribution Mode</h2>
+            </div>
+
+            <div class="field-group">
+              <div class="segmented" id="distModeGroup" role="radiogroup" aria-label="Text distribution mode">
+                <button type="button" class="seg-btn" data-mode="intelligent" role="radio" aria-checked="true">
+                  Intelligent
+                </button>
+                <button type="button" class="seg-btn" data-mode="repeating" role="radio" aria-checked="false">
+                  Repeating
+                </button>
+              </div>
+              <p class="field-help" id="distModeHelp">
+                Adapts character density and glyph weight to portrait brightness, contrast, and edges.
+              </p>
+            </div>
+
+            <div class="slider-field">
+              <div class="slider-label">
+                <label
+                  for="distIntensityRange"
+                  title="Controls how uniformly or selectively text fills the portrait. Higher values create more varied character placement and spacing."
+                >Distribution Intensity</label>
+                <span class="slider-val" id="distIntensityVal">70%</span>
+              </div>
+              <input
+                id="distIntensityRange"
+                type="range"
+                min="0"
+                max="100"
+                step="5"
+                value="70"
+                title="Controls how uniformly or selectively text fills the portrait. Higher values create more varied character placement and spacing."
+              />
+              <p class="field-help" id="distIntensityHelp">
+                <span class="intensity-state" id="distIntensityState">More varied text placement and spacing.</span>
+                Controls how uniformly or selectively text fills the portrait. Higher values create more varied character placement and spacing.
+              </p>
+            </div>
+          </section>
+
+          <!-- 3. Emoji Mosaic Shape -->
+          <section class="panel-section mosaic-section">
+            <div class="section-header">
+              <h2>3. Emoji Mosaic Shape</h2>
+              <span class="meta-pill" id="mosaicShapeBadge">Heart</span>
+            </div>
+
+            <div class="mosaic-hero-row">
+              <canvas id="mosaicPreviewCanvas" class="mosaic-preview-canvas" width="112" height="84" aria-label="Live preview of emoji mosaic shape"></canvas>
+              <div class="mosaic-hero-controls">
+                <label class="toggle-row">
+                  <span class="toggle-info">
+                    <span class="toggle-title">Enable Mosaic</span>
+                    <span class="toggle-sub">Shape built from mini emojis</span>
+                  </span>
+                  <input id="mosaicEnabledToggle" type="checkbox" class="toggle-input" checked />
+                  <span class="toggle-track" aria-hidden="true"></span>
+                </label>
+
+                <div class="mosaic-emoji-row">
+                  <label class="field-label" for="mosaicEmojiInput">Emoji</label>
+                  <input
+                    id="mosaicEmojiInput"
+                    class="mosaic-emoji-input"
+                    type="text"
+                    maxlength="12"
+                    placeholder="Auto"
+                    title="Enter any emoji or leave blank for Auto"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div class="mosaic-subcontrols" id="mosaicSubcontrols">
+              <div class="emoji-chips" id="mosaicEmojiChips" aria-label="Quick mosaic emojis"></div>
+
+              <div class="field-group">
+                <span class="field-label">Shape Silhouette</span>
+                <div class="pill-grid" id="mosaicShapeGroup" role="radiogroup" aria-label="Mosaic shape">
+                  <button type="button" class="pill-opt" data-shape="auto" role="radio" aria-checked="true">Auto</button>
+                  <button type="button" class="pill-opt" data-shape="heart" role="radio" aria-checked="false">Heart</button>
+                  <button type="button" class="pill-opt" data-shape="star" role="radio" aria-checked="false">Star</button>
+                  <button type="button" class="pill-opt" data-shape="butterfly" role="radio" aria-checked="false">Butterfly</button>
+                  <button type="button" class="pill-opt" data-shape="flower" role="radio" aria-checked="false">Flower</button>
+                  <button type="button" class="pill-opt" data-shape="circle" role="radio" aria-checked="false">Circle</button>
+                  <button type="button" class="pill-opt" data-shape="custom" role="radio" aria-checked="false">Emoji</button>
+                </div>
+              </div>
+
+              <div class="field-group">
+                <span class="field-label">Position</span>
+                <div class="pill-grid pill-grid-2" id="mosaicPosGroup" role="radiogroup" aria-label="Mosaic position">
+                  <button type="button" class="pill-opt" data-pos="upper-left" role="radio" aria-checked="true">Upper-Left</button>
+                  <button type="button" class="pill-opt" data-pos="above" role="radio" aria-checked="false">Above Portrait</button>
+                  <button type="button" class="pill-opt" data-pos="upper-right" role="radio" aria-checked="false">Upper-Right</button>
+                  <button type="button" class="pill-opt" data-pos="custom" role="radio" aria-checked="false">Custom</button>
+                </div>
+              </div>
+
+              <div class="mosaic-custom-xy" id="mosaicCustomXY" hidden>
+                <div class="slider-field">
+                  <div class="slider-label">
+                    <label for="mosaicCustomXRange">Horizontal X</label>
+                    <span class="slider-val" id="mosaicCustomXVal">50%</span>
+                  </div>
+                  <input id="mosaicCustomXRange" type="range" min="10" max="90" step="2" value="50" />
+                </div>
+                <div class="slider-field">
+                  <div class="slider-label">
+                    <label for="mosaicCustomYRange">Vertical Y</label>
+                    <span class="slider-val" id="mosaicCustomYVal">16%</span>
+                  </div>
+                  <input id="mosaicCustomYRange" type="range" min="8" max="85" step="2" value="16" />
+                </div>
+              </div>
+
+              <div class="slider-field">
+                <div class="slider-label">
+                  <label for="mosaicSizeRange">Mosaic Size</label>
+                  <span class="slider-val" id="mosaicSizeVal">1.00&times;</span>
+                </div>
+                <input id="mosaicSizeRange" type="range" min="0.5" max="1.5" step="0.05" value="1" />
+              </div>
+
+              <div class="slider-field">
+                <div class="slider-label">
+                  <label for="mosaicDensityRange">Emoji Count &amp; Density</label>
+                  <span class="slider-val" id="mosaicDensityVal">72%</span>
+                </div>
+                <input id="mosaicDensityRange" type="range" min="25" max="100" step="5" value="72" />
+              </div>
+
+              <label class="toggle-row">
+                <span class="toggle-info">
+                  <span class="toggle-title">Animate Mosaic Shape</span>
+                </span>
+                <input id="mosaicAnimToggle" type="checkbox" class="toggle-input" checked />
+                <span class="toggle-track" aria-hidden="true"></span>
+              </label>
+            </div>
+          </section>
+
+          <!-- 4. Portrait Quality -->
+          <section class="panel-section">
+            <div class="section-header">
+              <h2>4. Portrait Quality</h2>
+              <span class="meta-pill" id="qualityPresetBadge">Balanced</span>
+            </div>
+
+            <div class="segmented segmented-3" id="qualityPresetGroup" role="radiogroup" aria-label="Portrait quality preset">
+              <button type="button" class="seg-btn" data-quality="balanced" role="radio" aria-checked="true">
+                Balanced
+              </button>
+              <button type="button" class="seg-btn" data-quality="detailed" role="radio" aria-checked="false">
+                Detailed
+              </button>
+              <button type="button" class="seg-btn" data-quality="artistic" role="radio" aria-checked="false">
+                Artistic
+              </button>
+            </div>
+            <p class="field-help" id="qualityPresetHelp">
+              Recognizable facial structure with clear, readable custom typography.
+            </p>
+          </section>
+
+          <!-- 5. Visual Style -->
+          <section class="panel-section">
+            <div class="section-header">
+              <h2>5. Visual Style</h2>
+              <span class="meta-pill" id="activeStyleBadge">Original</span>
+            </div>
+            <div class="style-grid" id="styleSelector" role="radiogroup" aria-label="Visual style"></div>
+          </section>
+
+          <!-- 6. Typography & Image -->
+          <section class="panel-section">
+            <div class="section-header">
+              <h2>6. Typography &amp; Image</h2>
+            </div>
+
+            <div class="slider-field">
+              <div class="slider-label">
+                <label for="charSizeRange">Character Size</label>
+                <span class="slider-val" id="charSizeVal">7.5 px</span>
+              </div>
+              <input id="charSizeRange" type="range" min="5.5" max="24" step="0.5" value="7.5" />
+            </div>
+
+            <div class="slider-field">
+              <div class="slider-label">
+                <label for="densityRange">Character Density</label>
+                <span class="slider-val" id="densityVal">88%</span>
+              </div>
+              <input id="densityRange" type="range" min="20" max="100" step="2" value="88" />
+            </div>
+
+            <div class="slider-field">
+              <div class="slider-label">
+                <label for="spacingRange">Character Spacing</label>
+                <span class="slider-val" id="spacingVal">0.96&times;</span>
+              </div>
+              <input id="spacingRange" type="range" min="0.75" max="1.8" step="0.05" value="0.96" />
+            </div>
+
+            <div class="slider-field">
+              <div class="slider-label">
+                <label for="brightnessRange">Brightness</label>
+                <span class="slider-val" id="brightnessVal">+4</span>
+              </div>
+              <input id="brightnessRange" type="range" min="-50" max="50" step="1" value="4" />
+            </div>
+
+            <div class="slider-field">
+              <div class="slider-label">
+                <label for="contrastRange">Contrast</label>
+                <span class="slider-val" id="contrastVal">+16</span>
+              </div>
+              <input id="contrastRange" type="range" min="-50" max="50" step="1" value="16" />
+            </div>
+
+            <label class="toggle-row" title="Enable to isolate a centered subject from plain light/studio backgrounds">
+              <span class="toggle-info">
+                <span class="toggle-title">Auto Backdrop Cutout</span>
+                <span class="toggle-sub">Isolate subject from uniform backdrops (optional)</span>
+              </span>
+              <input id="cutoutToggle" type="checkbox" class="toggle-input" />
+              <span class="toggle-track" aria-hidden="true"></span>
+            </label>
+          </section>
+
+          <!-- 7. Animation & Effects -->
+          <section class="panel-section">
+            <div class="section-header">
+              <h2>7. Animation &amp; Effects</h2>
+              <button id="playPauseBtn" class="btn btn-secondary btn-sm" type="button">
+                Pause
+              </button>
+            </div>
+
+            <div class="slider-field">
+              <div class="slider-label">
+                <label for="speedRange">Animation Speed</label>
+                <span class="slider-val" id="speedVal">1.00&times;</span>
+              </div>
+              <input id="speedRange" type="range" min="0.25" max="2" step="0.05" value="1" />
+            </div>
+
+            <div class="slider-field">
+              <div class="slider-label">
+                <label for="glowRange">Glow Intensity</label>
+                <span class="slider-val" id="glowVal">45%</span>
+              </div>
+              <input id="glowRange" type="range" min="0" max="100" step="2" value="45" />
+            </div>
+
+            <div class="toggles-stack">
+              <label class="toggle-row">
+                <span class="toggle-info">
+                  <span class="toggle-title">Breathing &amp; Hair Sway</span>
+                </span>
+                <input id="breathingToggle" type="checkbox" class="toggle-input" checked />
+                <span class="toggle-track" aria-hidden="true"></span>
+              </label>
+
+              <div class="eye-calib-box">
+                <div class="eye-calib-header">
+                  <span class="meta-pill" id="eyeCalibStatus">Not Calibrated</span>
+                  <div class="eye-calib-btns">
+                    <button id="panelCalibBtn" class="btn btn-secondary btn-sm" type="button" disabled>Align Eyes</button>
+                    <button id="panelResetCalibBtn" class="btn btn-ghost btn-sm" type="button" hidden>Reset</button>
+                  </div>
+                </div>
+
+                <label class="toggle-row" id="eyeBlinkRow">
+                  <span class="toggle-info">
+                    <span class="toggle-title">Eye Blinking</span>
+                    <span class="toggle-sub" id="eyeBlinkHint">Calibrate eyes first</span>
+                  </span>
+                  <input id="eyeBlinkToggle" type="checkbox" class="toggle-input" />
+                  <span class="toggle-track" aria-hidden="true"></span>
+                </label>
+
+                <label class="toggle-row" id="eyeTrackRow">
+                  <span class="toggle-info">
+                    <span class="toggle-title">Eye Gaze Tracking</span>
+                    <span class="toggle-sub" id="eyeTrackHint">Calibrate eyes first</span>
+                  </span>
+                  <input id="eyeTrackToggle" type="checkbox" class="toggle-input" />
+                  <span class="toggle-track" aria-hidden="true"></span>
+                </label>
+              </div>
+
+              <label class="toggle-row">
+                <span class="toggle-info">
+                  <span class="toggle-title">Cursor Spotlight &amp; Ripples</span>
+                </span>
+                <input id="cursorToggle" type="checkbox" class="toggle-input" checked />
+                <span class="toggle-track" aria-hidden="true"></span>
+              </label>
+
+              <label class="toggle-row">
+                <span class="toggle-info">
+                  <span class="toggle-title">Background Particles</span>
+                </span>
+                <input id="particlesToggle" type="checkbox" class="toggle-input" />
+                <span class="toggle-track" aria-hidden="true"></span>
+              </label>
+
+              <label class="toggle-row">
+                <span class="toggle-info">
+                  <span class="toggle-title">Floating Emoji Accents</span>
+                  <span class="toggle-sub" id="decorationIntentBadge">Secondary accents</span>
+                </span>
+                <input id="decorationsToggle" type="checkbox" class="toggle-input" />
+                <span class="toggle-track" aria-hidden="true"></span>
+              </label>
+
+              <div class="deco-subcontrols" id="decoSubcontrols" hidden>
+                <div class="slider-field">
+                  <div class="slider-label">
+                    <label for="decoDensityRange">Accent Density</label>
+                    <span class="slider-val" id="decoDensityVal">50%</span>
+                  </div>
+                  <input id="decoDensityRange" type="range" min="20" max="100" step="5" value="50" />
+                </div>
+                <div class="slider-field">
+                  <div class="slider-label">
+                    <label for="decoSizeRange">Accent Size</label>
+                    <span class="slider-val" id="decoSizeVal">0.90&times;</span>
+                  </div>
+                  <input id="decoSizeRange" type="range" min="0.6" max="1.6" step="0.05" value="0.9" />
+                </div>
+                <label class="toggle-row">
+                  <span class="toggle-info">
+                    <span class="toggle-title">Animate Accents</span>
+                  </span>
+                  <input id="decoAnimToggle" type="checkbox" class="toggle-input" checked />
+                  <span class="toggle-track" aria-hidden="true"></span>
+                </label>
+              </div>
+
+              <label class="toggle-row">
+                <span class="toggle-info">
+                  <span class="toggle-title">Film Grain</span>
+                </span>
+                <input id="grainToggle" type="checkbox" class="toggle-input" checked />
+                <span class="toggle-track" aria-hidden="true"></span>
+              </label>
+
+              <label class="toggle-row" id="crtScanlineRow">
+                <span class="toggle-info">
+                  <span class="toggle-title">CRT Scanlines</span>
+                  <span class="toggle-sub" id="crtScanlineHint">Active in 80s Retro CRT style</span>
+                </span>
+                <input id="crtScanlineToggle" type="checkbox" class="toggle-input" checked />
+                <span class="toggle-track" aria-hidden="true"></span>
+              </label>
+            </div>
+          </section>
+
+          <!-- 8. Export & Reset -->
+          <section class="panel-section panel-footer-section">
+            <div class="section-header">
+              <h2>8. Export</h2>
+            </div>
+            <button id="panelExportBtn" class="btn btn-primary btn-block" type="button" disabled>
+              Download High-Res PNG
+            </button>
+            <div class="footer-actions-row">
+              <button id="panelResetBtn" class="btn btn-ghost btn-block" type="button">
+                Reset Settings
+              </button>
+              <button id="clearPhotoBtn" class="btn btn-ghost btn-block" type="button" disabled>
+                Clear Photo
+              </button>
+            </div>
+            <p class="privacy-note">
+              Processed entirely on your device. No photographs or text are transmitted externally.
+            </p>
+          </section>
+        </div>
+      </aside>
+    </main>
+
+    <!-- Minimal Studio Footer -->
+    <footer class="studio-footer">
+      <div class="footer-meta">
+        <span>Typographic Portrait Studio</span>
+        <span class="footer-sep" aria-hidden="true">&middot;</span>
+        <span>Maintained by Divyanshu Kumar</span>
+      </div>
+
+      <nav class="footer-links" aria-label="Developer profiles">
+        <a
+          class="footer-link"
+          href="https://github.com/Divyanshukumar07"
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label="Divyanshu Kumar on GitHub"
+        >
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true">
+            <path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12" />
+          </svg>
+          <span>GitHub</span>
+        </a>
+        <a
+          class="footer-link"
+          href="https://www.instagram.com/divyanshu.kumar.07"
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label="Divyanshu Kumar on Instagram"
+        >
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="2.5" y="2.5" width="19" height="19" rx="5.5" />
+            <circle cx="12" cy="12" r="4.2" />
+            <circle cx="17.5" cy="6.5" r="0.9" fill="currentColor" stroke="none" />
+          </svg>
+          <span>Instagram</span>
+        </a>
+      </nav>
+    </footer>
   </div>
 
-  <div id="toast" hidden></div>
-
-  <script src="portrait.js"></script>
-  <!-- Your own photo + settings (created by tools/embed-photo.js, never committed) -->
-  <script src="my-portrait.js" onerror="this.remove()"></script>
-  <script src="animated-ascii.js"></script>
+  <script type="module" src="/src/main.js"></script>
 </body>
 </html>

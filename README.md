@@ -1,136 +1,135 @@
-# ✨ Animated ASCII Portrait
+# Typographic Portrait Studio
 
-Turn any photo into a **living portrait made of glowing ASCII characters**: it breathes,
-blinks, follows your cursor with its eyes, and its hair blows in the wind, strand by strand.
+An interactive, privacy-first web studio that transforms photographs into animated living portraits rendered entirely from custom text, words, sentences, symbols, and emojis.
 
-Plain HTML + CSS + JavaScript on a `<canvas>`. No libraries, no build step, no install, no
-server, and **your photo never leaves your computer**.
+Built with HTML5, CSS3, Vanilla ES Modules, HTML5 Canvas, `requestAnimationFrame`, and Vite.
 
-Follow [@aiwithaarzoo](https://www.instagram.com/aiwithaarzoo/) on Instagram for more AI builds like this.
+## Features
 
----
+- **Custom Text & Unicode Engine**
+  - Supports single letters, names, multiple words, complete sentences, multiline poetry, punctuation, Unicode symbols, and multi-codepoint emoji sequences (ZWJ chains, variation selectors, skin tones, and flags).
+  - Uses `Intl.Segmenter` grapheme segmentation with a cluster-aware fallback and dynamic canvas glyph measurement so mixed Latin text and emojis stay visually balanced.
+- **Portrait Quality Presets & Two Distribution Algorithms**
+  - **Balanced (Default) / Detailed / Artistic**: Adjust character resolution scale, detail sensitivity, and edge emphasis to fit sharp close-up portraits or stylized wide-spacing art.
+  - **Repeating Sequence**: Flows your complete text phrase continuously across the portrait silhouette while modulating tone and contrast.
+  - **Intelligent Distribution**: Maps character visual weight, multi-scale luminance/contrast contrast, Sobel edge detail, golden-ratio row stagger, and Bayer ordered dithering to preserve facial structure while keeping dark shadows clean.
+- **Emoji Mosaic Shape Generator**
+  - Generates large geometric or symbolic silhouette shapes (**Heart**, **Star**, **Butterfly**, **Flower**, **Circle**, or **Custom Emoji Silhouette**) composed of miniature styled copies of your chosen emoji, positioned cleanly around the portrait without obscuring facial features.
+- **Five Modular Visual Styles**
+  - **Original Colors**: Samples RGB colors directly from your photograph with natural contrast.
+  - **80s Retro CRT**: Strict pure-black background with white/grey monochrome phosphor text, vintage horizontal scanlines, subtle phosphor glow, and micro screen flicker.
+  - **Clean Monochrome**: Crisp pure-black background with white/grey editorial typography (zero scanlines or flicker).
+  - **Cyberpunk**: Cyan, electric purple, and neon pink gradients with controlled neon bloom.
+  - **Vintage Sepia**: Warm archival brown and cream tones with photographic film grain.
+- **Real-Time Animation Engine**
+  - Breathing chest/shoulder motion, strand-based hair wind sway, gentle mosaic motion, optional eye blinking & cursor-following gaze tracking (disabled by default until calibrated via the 3-click **Align Eyes** wizard), decoding character reveal, optional ambient particles, cursor spotlight, and click/tap ripple waves.
+  - Full animation controls: Play/Pause, Animation Speed, Glow Intensity, and per-effect toggles.
+- **100% Local Processing & Privacy**
+  - All image decoding, pixel analysis, canvas rendering, and PNG exports run locally in your browser. Photographs are never uploaded to external servers.
+- **High-Resolution PNG Export**
+  - Renders a clean, control-free offscreen frame up to `1800px` matching your active style, text distribution, and visual effects.
 
-## 1. Try it in 30 seconds
+## Quick Start
 
-1. Download this repo (**Code → Download ZIP**, then unzip) or `git clone` it.
-2. Double-click **`index.html`** to open it in Chrome, Edge, Firefox or Safari.
-3. Click **Choose a photo** (or drop a photo onto the page).
-4. Press **`C`**, then click **the eye on the left of the screen**, **the eye on the right**, and
-   **the bottom of the chin**. Blinking and eye-tracking switch on.
+### Prerequisites
 
-That's the whole portrait, live in your browser. Read on to make it permanent and fine-tune it.
+- [Node.js](https://nodejs.org/) 18 or newer
+- `npm`
 
-## 2. Make it permanent (so it opens straight to your portrait)
+### Local Development
 
-Browsers can't read the pixels of a local image file on their own, so a tiny script bakes
-your photo into a file the page can load. It needs [Node.js](https://nodejs.org) (no packages).
+```bash
+npm install
+npm run dev
+```
 
-1. Copy your photo into this folder, e.g. `my-photo.jpg`.
-2. In a terminal, in this folder, run:
-   ```bash
-   node tools/embed-photo.js my-photo.jpg
-   ```
-   This creates **`my-portrait.js`** (your photo + settings).
-3. Open `index.html`, press **`C`** and click your eyes and chin. The page shows a block of
-   `eyes: … face: …` settings (it's also copied to your clipboard).
-4. Open `my-portrait.js` in any text editor and replace the `eyes` and `face` lines at the top
-   with that block. Save and reload the page.
+Open the local URL printed by Vite (typically `http://localhost:5173`).
 
-> 🔒 `my-portrait.js` and photo files are listed in `.gitignore`, so they are **never committed**.
-> Your photo stays private even if you push this repo to GitHub.
+### Unit Tests & Production Build
 
-## 3. Fine-tune it (optional)
+```bash
+npm test
+npm run build
+npm run preview
+```
 
-All settings live at the top of `my-portrait.js` (or `portrait.js`). Positions are fractions of
-the photo: `x` 0 = left edge → 1 = right edge, `y` 0 = top → 1 = bottom.
-Press **`D`** to see every setting drawn as green shapes over your photo.
+## Configuration
 
-| Setting | What it does | Example |
-|---|---|---|
-| `eyes` | Eye centres and sizes, for blinking and gaze | set by pressing `C` |
-| `face` | Face oval; dark areas outside it are treated as hair | set by pressing `C` |
-| `wind` | Direction the hair blows: `x: 1` right, `x: -1` left, `y: -0.2` slightly up | `{ x: 1, y: -0.2 }` |
-| `body` | Dark clothing areas, so they breathe instead of blowing like hair | `[[[0.05,0.88],[0.2,0.87],[0.25,1],[0.05,1]]]` |
-| `hand` | Outline of a visible hand (polygon) | `[[0.23,0.55],[0.28,0.45],…]` |
-| `fingers` | Each finger as a line from knuckle to fingertip | `[[[0.23,0.55],[0.26,0.49],[0.29,0.46]], …]` |
+Create a `.env` file (see `.env.example`) to override the default initial text shown in the studio:
 
-To find coordinates for `body`, `hand` and `fingers`: open your photo in any image viewer that
-shows the cursor position, and divide by the photo's width/height. Or guess, press `D`, adjust.
-Leave them as `[]` if you don't need them.
+```env
+VITE_PORTRAIT_TEXT="I LOVE YOU ❤️"
+```
 
-In `animated-ascii.js` you can also change:
+Visitors can always edit or replace this text live inside the studio UI without rebuilding or redeploying.
 
-| Constant | Default | Effect |
-|---|---|---|
-| `CHAR_SIZE` | `9.5` | Character height in px. Lower = more detail, higher = chunkier |
-| `RAMP` | `" .:-~=+*?!7%8@0"` | Characters from lightest to densest |
-| `REVEAL_SECONDS` | `3.4` | Length of the opening reveal |
+> **Security Note:** Variables prefixed with `VITE_` are embedded into the client-side JavaScript bundle at build time and are publicly visible in the browser. Never place API keys, tokens, or secrets in `VITE_` variables.
 
-## Tips for the best result
+## Deploying to Render (Static Site)
 
-- **Background:** a plain white/light backdrop or a cut-out PNG with transparency works best.
-  The background is removed automatically, and loose flyaway hairs over it are kept as faint strokes.
-- **Lighting:** an evenly lit face with a clear contrast against the hair.
-- **Framing:** head and shoulders, face roughly in the upper middle. Landscape or portrait both work.
-- **Size:** around 700–1200 px wide is plenty; bigger photos just make `my-portrait.js` larger.
+1. Push this repository to GitHub.
+2. In the [Render Dashboard](https://dashboard.render.com/), select **New +** &rarr; **Static Site**.
+3. Connect your GitHub repository.
+4. Configure the build settings:
+   - **Build Command:** `npm install && npm run build`
+   - **Publish Directory:** `dist`
+5. *(Optional)* Add an environment variable under **Environment**:
+   - **Key:** `VITE_PORTRAIT_TEXT`
+   - **Value:** `I LOVE YOU ❤️` *(or any custom default phrase)*
+6. Click **Create Static Site**.
 
-## Controls
+## Project Architecture
 
-| Do this | What happens |
-|---|---|
-| Move the mouse | Gentle ripples and a soft spotlight follow the cursor; the eyes follow you |
-| Click / tap | A ripple spreads through the portrait |
-| `C` | Set-up: click eyes and chin |
-| `D` | Show the photo and all settings as green shapes |
-| `T` | Switch between dark (colour on black) and paper (colour ink on white) |
-| `S` | Save the current frame as a PNG |
-| `R` | Replay the reveal |
-| Drop a photo | Load a different photo instantly |
+```text
+src/
+  main.js                  # Application bootstrap and lifecycle wiring
+  config/defaults.js       # Default settings, presets, limits, VITE_PORTRAIT_TEXT
+  engine/
+    imageProcessor.js      # Offscreen pixel sampling, local contrast, Sobel edges, feathering
+    glyphAtlas.js          # Reusable offscreen glyph & emoji texture atlas
+    textRenderer.js        # Canvas glyph measurement, density ranking, atlas sprite blitting
+    characterDistributor.js# Repeating & Intelligent distribution engines
+    emojiMosaic.js         # Miniature emoji mosaic shape builder & mini preview
+    animationEngine.js     # Clock, pointer smoothing, gaze/blink, pre-allocated ripple pool
+    qualityManager.js      # Adaptive quality tiers (High / Balanced / Performance) & telemetry
+    portraitRenderer.js    # Layered scene renderer (static head, torso slices, dynamic atlas, export)
+  effects/
+    crtEffects.js          # Monochrome CRT scanlines & subtle flicker (Retro CRT only)
+    glow.js                # Two-stage low-res bloom pyramid & cached cursor spotlight
+    grain.js               # Reusable tiled photographic film grain
+    particles.js           # Cached light beam & opacity-batched floating particles
+  styles/
+    normal.js              # Original Colors
+    retro.js               # 80s Retro CRT
+    monochrome.js          # Clean Monochrome
+    cyberpunk.js           # Cyberpunk
+    sepia.js               # Vintage Sepia
+    registry.js            # Style lookup & live cell re-mapping
+  ui/
+    controls.js            # Text editor, presets, style cards, sliders, effect toggles
+    upload.js              # File validation, drag-and-drop, demo portrait loader
+    preview.js             # ResizeObserver stage, ripples, 3-click eye calibration, shortcuts
+    perfMonitor.js         # Development-only telemetry overlay (toggle via P or ?perf=1)
+    export.js              # Offscreen PNG blob export & download
+  utils/
+    unicode.js             # Intl.Segmenter & fallback grapheme cluster parser
+    canvas.js              # Math, geometry, DPR cap, filter detection helpers
+    imageValidation.js     # MIME + magic-byte validation, safe downscaling, demo portrait
+  styles/
+    main.css               # Layout shell and dark-first tokens
+    components.css         # Studio controls, dropzone, style cards, sliders, toggles
+    responsive.css         # Tablet and mobile responsive layouts
+tests/
+  core.test.mjs            # Unit tests for Unicode, defaults, EmojiMosaic, styles, and layout
+  engine.test.mjs          # Integration tests for PortraitRenderer, calibration, QualityManager, and export
+```
 
-## What's alive
+## Maintainer
 
-- **Cinematic, borderless scene**: fills the window, fades in from black, starts close on the
-  eyes and pulls back; the portrait's edges feather into a drifting ASCII backdrop with a beam
-  of light, vignette, film grain and a soft glow
-- **Decoding reveal**: characters scramble, then settle, from the face outwards
-- **Breathing**: the lower body rises, widens slightly and sways
-- **Hair in the wind**: only some strands catch the wind (plus loose flyaways), pushed in the
-  `wind` direction and settling back, like real hair
-- **Flyaway hairs**: thin strands over the background drawn as faint `- / | \ ~` strokes
-- **Blinking** and **eyes that follow** your cursor
-- **Fingers**: each finger gets a bright core, a dark gap from its neighbour and a glint
-- **Shimmer**, dust, cursor ripples and click ripples; respects "reduce motion"
+Maintained by **Divyanshu Kumar** — [GitHub (@Divyanshukumar07)](https://github.com/Divyanshukumar07)
 
-## Share your portrait
+## License & Attribution
 
-- **Privately:** zip the folder (including `my-portrait.js`) and send it. The receiver just
-  double-clicks `index.html`.
-- **As a public web page (GitHub Pages):** only if you're happy for your photo to be public,
-  delete the `my-portrait.js` line from `.gitignore`, commit it, push to GitHub, then go to
-  *Settings → Pages* and deploy from the main branch.
+MIT License — see [LICENSE](LICENSE).
 
-## Files
-
-| File | What it is |
-|---|---|
-| `index.html` | The page |
-| `style.css` | Layout, welcome screen and messages |
-| `animated-ascii.js` | Everything else: photo → characters, animation, interaction (commented) |
-| `portrait.js` | Default settings, no photo (safe to commit) |
-| `my-portrait.js` | *Created by you*: your photo + settings (git-ignored) |
-| `tools/embed-photo.js` | Bakes a photo into `my-portrait.js` |
-
-## How it works
-
-1. The photo is drawn onto a tiny hidden canvas, one pixel per character.
-2. Each pixel's brightness (with a local-contrast boost) picks a bold character from
-   ` .:-~=+*?!7%8@0`: hair becomes light strokes, skin becomes solid `8 @ 0`. Each character
-   takes the photo's own colour, and a blurred copy on top makes it glow.
-3. The background (transparent, or white connected to the photo's edge) is removed, and the
-   characters near the edge fade out over ~60px so there's no visible border.
-4. Every frame, each character gets small offsets for breathing, hair, cursor and ripples; eye
-   characters are swapped to move the pupils and close the lids.
-
-## License
-
-[MIT](LICENSE): free to use, change and share.
+Portions of the portrait animation and image-processing formulas (breathing motion, strand-based hair sway, eye blink/gaze offsets, and distance-based edge feathering) were adapted from the MIT-licensed Animated ASCII Portrait reference baseline preserved in this repository's initial commit history; its copyright notice is retained in [LICENSE](LICENSE).
