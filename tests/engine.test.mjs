@@ -352,6 +352,34 @@ test("PortraitRenderer processes opaque & transparent portraits, switches modes/
   assert.ok(avgLumAfter > avgLumBefore);
   assert.equal(renderer.settings.distributionIntensity, intensityBeforeImageEdit);
 
+  // Verify single-character ("/") and multi-word ("I LOVE YOU", "LOVE FOREVER") strategies cleanly
+  renderer.updateText("/");
+  const slashFaceCells = renderer.portrait.cells.filter((c) => c.fd <= 1.0);
+  assert.ok(slashFaceCells.length > 20);
+  assert.ok(
+    slashFaceCells.every((c) => c.glyph === "/"),
+    "Single-character face cells must stay 100% solid '/' without checkerboard spacing"
+  );
+
+  renderer.updateText("I LOVE YOU");
+  const validTokens = new Set(["I", "LOVE", "YOU"]);
+  for (let r = 8; r < renderer.portrait.layout.rows - 4; r += 1) {
+    const lineWords = renderer.portrait.grid[r]
+      .filter(Boolean)
+      .map((c) => c.glyph)
+      .join("")
+      .trim()
+      .split(/\s+/)
+      .filter(Boolean);
+    for (let wi = 0; wi < Math.max(0, lineWords.length - 1); wi += 1) {
+      // Every non-trailing interior word must remain unbroken (trailing word can clip cleanly at right edge)
+      assert.ok(
+        validTokens.has(lineWords[wi]),
+        `Unexpected fragmented interior word "${lineWords[wi]}" on row ${r}: "${lineWords.join(" ")}"`
+      );
+    }
+  }
+
   // Test Repeating vs Intelligent distribution + Emoji Mosaic Shape across all 5 test inputs
   assert.equal(renderer.isCalibrated(), false);
   assert.equal(renderer.portrait.eyes.length, 0); // No guessed eye zones when uncalibrated
@@ -396,15 +424,15 @@ test("PortraitRenderer processes opaque & transparent portraits, switches modes/
       assert.ok(dist >= 0.9, `Mosaic tile overlapped face for ${input}: dist=${dist}`);
     }
 
-    // Verify anti-banding: adjacent non-empty rows do not repeat identically
+    // Verify anti-banding: adjacent non-empty rows do not repeat identically at matching columns
     const rowStarts = [];
     for (let r = 10; r < Math.min(22, renderer.portrait.layout.rows); r += 1) {
       const rowSlice = renderer.portrait.grid[r]
-        .filter((c) => c && c.glyph !== " ")
-        .slice(0, 6)
+        .slice(2, 16)
+        .filter(Boolean)
         .map((c) => c.glyph)
         .join("");
-      if (rowSlice.length >= 4) rowStarts.push(rowSlice);
+      if (rowSlice.trim().length >= 4) rowStarts.push(rowSlice);
     }
     const uniqueRowPrefixes = new Set(rowStarts);
     assert.ok(

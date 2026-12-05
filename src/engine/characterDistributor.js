@@ -7,8 +7,8 @@
  *      rendering and zero artificial checkerboard spaces.
  *   B. Multi-character / word mode ("I LOVE YOU", "DIVYANSHU", "LOVE FOREVER"):
  *      Preserves complete readable words in sequential phrase order with clean
- *      1-space gaps, consistent glyph sizing, anti-banding row staggering, and
- *      whole-word thinning outside core facial features.
+ *      1-space gaps, consistent glyph sizing, clean leading stagger at borders,
+ *      and whole-word thinning strictly outside core facial features.
  *
  * Separation of Concerns:
  *   - Image brightness, contrast, tonal curves, and sharpness come exclusively from
@@ -38,19 +38,19 @@ const SILVER = 0.4142135623730951;
 
 const QUALITY_PROFILES = {
   [PORTRAIT_QUALITIES.DETAILED]: {
-    thinScale: 0.72,
+    thinScale: 0.78,
     edgeBoost: 0.16,
-    darkContrastPull: 0.80
+    darkContrastPull: 0.78
   },
   [PORTRAIT_QUALITIES.BALANCED]: {
     thinScale: 1.0,
     edgeBoost: 0.14,
-    darkContrastPull: 0.72
+    darkContrastPull: 0.70
   },
   [PORTRAIT_QUALITIES.ARTISTIC]: {
-    thinScale: 1.24,
+    thinScale: 1.22,
     edgeBoost: 0.18,
-    darkContrastPull: 0.65
+    darkContrastPull: 0.64
   }
 };
 
@@ -113,6 +113,20 @@ function computeCellPhotoTone(cell, qProfile) {
 }
 
 /**
+ * Compute normalized peripheral saliency in [0, 1] used ONLY to decide coverage thinning.
+ * Lower values mean flatter, low-detail periphery (such as blank walls outside hair/face).
+ */
+function computePlacementSaliency(cell, metrics) {
+  const isFlatOuter =
+    metrics.localAct < 0.08 &&
+    metrics.fd > 1.08 &&
+    metrics.featureScore < 0.18 &&
+    !cell.eye;
+  const flatScale = isFlatOuter ? 0.24 + 0.30 * cell.subjectWeight : 1.0;
+  return clamp(metrics.effectiveTone * flatScale, 0, 1);
+}
+
+/**
  * Assign glyphs cleanly using separated single-character and multi-word strategies.
  */
 export function distributeCharacters({
@@ -162,7 +176,7 @@ export function distributeCharacters({
 
 /**
  * Strategy A: Single-character raster portrait ("/", "@", "#", etc.).
- * Preserves full dense facial structure with smooth Bayer tapering only in outer low-detail areas.
+ * Preserves full dense facial structure with smooth Bayer tapering only in flat outer areas.
  */
 function applySingleGlyphDistribution(
   grid,
@@ -178,12 +192,11 @@ function applySingleGlyphDistribution(
   const token = isWhitespaceGrapheme(glyph) ? "*" : glyph;
   const profile = textRenderer.getProfile(token);
 
-  // Only thin outside core portrait features when intensity > 34%; facial interior stays 100% solid
   const activeRatio = intensityNorm <= 0.34 ? 0 : (intensityNorm - 0.34) / 0.66;
   const peripheralCut =
     mode === DISTRIBUTION_MODES.REPEATING
-      ? activeRatio * 0.38 * qProfile.thinScale
-      : activeRatio * lerp(0.40, 0.72, 1 - densityNorm * 0.45) * qProfile.thinScale;
+      ? activeRatio * 0.34 * qProfile.thinScale
+      : activeRatio * lerp(0.38, 0.72, 1 - densityNorm * 0.42) * qProfile.thinScale;
 
   for (let r = 0; r < rows; r += 1) {
     for (let c = 0; c < cols; c += 1) {
@@ -192,22 +205,20 @@ function applySingleGlyphDistribution(
 
       const metrics = computeCellPhotoTone(cell, qProfile);
 
-      // Preserve 100% of face, eyes, hairline details, and illuminated torso contours.
-      // Thin only flat peripheral surroundings smoothly with 8x8 Bayer ordered dithering.
+      // Preserve 100% of face, eyes, hairline details, and textured foreground.
+      // Thin only flat low-detail peripheral surroundings smoothly with 8x8 Bayer ordering.
       let thinned = false;
       if (
         peripheralCut > 0.01 &&
         !cell.eye &&
-        metrics.fd > 1.08 &&
+        metrics.fd > 1.12 &&
         metrics.featureScore < 0.22
       ) {
-        const saliency =
-          metrics.effectiveTone *
-          (metrics.localAct < 0.08 ? 0.55 + 0.45 * cell.subjectWeight : 1.0);
+        const saliency = computePlacementSaliency(cell, metrics);
         if (saliency < peripheralCut) {
           const bayer = BAYER_8X8[r & 7][c & 7];
           const fillProb = clamp(
-            (saliency / Math.max(0.06, peripheralCut)) * (0.28 + 0.72 * densityNorm),
+            (saliency / Math.max(0.06, peripheralCut)) * (0.20 + 0.76 * densityNorm),
             0,
             1
           );
@@ -238,8 +249,8 @@ function applySingleGlyphDistribution(
 }
 
 /**
- * Evaluate whether an entire multi-character word span lies in a low-saliency peripheral region
- * suitable for clean whole-word thinning (never deleting individual letters mid-word).
+ * Evaluate whether an entire multi-character word span lies in a flat outer backdrop
+ * suitable for whole-word thinning (never deleting individual letters mid-word or on textured features).
  */
 function shouldThinWholeWordSpan(
   rowCells,
@@ -253,7 +264,7 @@ function shouldThinWholeWordSpan(
 ) {
   if (peripheralCut <= 0.01) return false;
 
-  let toneSum = 0;
+  let saliencySum = 0;
   let count = 0;
   let maxFeature = 0;
   let minFd = 99;
@@ -265,7 +276,7 @@ function shouldThinWholeWordSpan(
     const cell = rowCells[k];
     if (!cell) break;
     const m = metricsCache[k];
-    toneSum += m.effectiveTone;
+    saliencySum += computePlacementSaliency(cell, m);
     if (m.featureScore > maxFeature) maxFeature = m.featureScore;
     if (m.fd < minFd) minFd = m.fd;
     if (m.localAct > maxLocalAct) maxLocalAct = m.localAct;
@@ -273,20 +284,24 @@ function shouldThinWholeWordSpan(
     count += 1;
   }
 
-  if (count === 0 || anyEye || minFd <= 1.05 || maxFeature >= 0.24) {
+  if (count === 0 || anyEye || minFd <= 1.08 || maxFeature >= 0.22 || maxLocalAct >= 0.12) {
+    return false;
+  }
+  // Keep central lower-body garment textures intact cleanly; thin only true peripheral background pockets
+  const midCol = (startCol + wordLen * 0.5) / Math.max(1, cols);
+  if (rowCells[startCol].lower > 0.22 && Math.abs(midCol - 0.5) < 0.34 && maxLocalAct > 0.04) {
     return false;
   }
 
-  const avgTone = toneSum / count;
-  const wordSaliency = avgTone * (maxLocalAct < 0.09 ? 0.58 + 0.42 * rowCells[startCol].subjectWeight : 1.0);
-  if (wordSaliency >= peripheralCut) {
+  const avgSaliency = saliencySum / count;
+  if (avgSaliency >= peripheralCut) {
     return false;
   }
 
   const wordSlot = Math.floor(startCol / Math.max(2, wordLen + 1));
   const bayer = BAYER_8X8[rowIndex & 7][wordSlot & 7];
   const fillProb = clamp(
-    (wordSaliency / Math.max(0.06, peripheralCut)) * (0.28 + 0.72 * densityNorm),
+    (avgSaliency / Math.max(0.06, peripheralCut)) * (0.20 + 0.76 * densityNorm),
     0,
     1
   );
@@ -295,8 +310,8 @@ function shouldThinWholeWordSpan(
 
 /**
  * Strategy B: Multi-word / multi-character placement ("I LOVE YOU", "DIVYANSHU", "LOVE FOREVER").
- * Preserves sequential word order, unbroken words, clean single-space word gaps, uniform glyph size,
- * and organic row phase offset so text stays readable without horizontal wallpaper lock.
+ * Preserves sequential word order, unbroken words, clean single-space word gaps, consistent glyph size,
+ * and whole-word border alignment so words remain legible across the whole portrait.
  */
 function applyMultiWordDistribution(
   grid,
@@ -314,26 +329,23 @@ function applyMultiWordDistribution(
   const wCount = fallbackWords.length;
   const multiline = repeatLines.length > 1;
 
-  // Build ordered circular phrase buffer: preserves exact user word order and spacing
+  // Build cumulative character start positions for each whole word in sequential user order
   const phraseStream = [];
+  const wordOffsets = [];
   for (let wi = 0; wi < wCount; wi += 1) {
+    wordOffsets.push(phraseStream.length);
     for (let gi = 0; gi < fallbackWords[wi].length; gi += 1) {
       phraseStream.push(fallbackWords[wi][gi]);
     }
     phraseStream.push(" ");
   }
-  const streamLen = Math.max(1, phraseStream.length);
 
-  // Coverage transition strictly controlled by distributionIntensity:
-  // 0-34%  -> 0 peripheral cut (uniform full typography coverage)
-  // 35-69% -> moderate selective peripheral thinning (balanced structure)
-  // 70-100% -> stronger peripheral whole-word thinning (silhouette emerges cleanly)
   const activeRatio = intensityNorm <= 0.34 ? 0 : (intensityNorm - 0.34) / 0.66;
   const peripheralCut =
     mode === DISTRIBUTION_MODES.REPEATING
-      ? activeRatio * 0.40 * qProfile.thinScale
-      : activeRatio * lerp(0.42, 0.76, 1 - densityNorm * 0.42) * qProfile.thinScale;
-  const staggerFactor = lerp(0.18, 1.0, intensityNorm);
+      ? activeRatio * 0.36 * qProfile.thinScale
+      : activeRatio * lerp(0.40, 0.76, 1 - densityNorm * 0.42) * qProfile.thinScale;
+  const staggerFactor = lerp(0.20, 1.0, intensityNorm);
 
   const metricsCache = new Array(cols);
 
@@ -344,13 +356,24 @@ function applyMultiWordDistribution(
       metricsCache[c] = cell ? computeCellPhotoTone(cell, qProfile) : null;
     }
 
-    // Multiline input cycles user lines across rows cleanly; single-line staggers deterministically
     const lineTokens = multiline ? repeatLines[r % repeatLines.length] : phraseStream;
     const activeStreamLen = Math.max(1, lineTokens.length);
 
-    let cursor = multiline
-      ? Math.floor(rowPhaseOffset(r) * staggerFactor * 0.45 * activeStreamLen)
-      : Math.floor(rowPhaseOffset(r) * staggerFactor * activeStreamLen);
+    // Break column alignment across rows cleanly:
+    // - Multi-word inputs start cleanly on a staggered whole-word boundary plus 0-2 leading spaces
+    // - Single-word inputs wrap smoothly off the clipped left margin without chopping interior words
+    const phase = rowPhaseOffset(r);
+    let cursor;
+    let leadSpaces = 0;
+    if (multiline) {
+      cursor = 0;
+    } else if (wCount === 1) {
+      cursor = Math.floor(phase * staggerFactor * activeStreamLen);
+    } else {
+      cursor =
+        wordOffsets[Math.floor(phase * staggerFactor * wordOffsets.length) % wordOffsets.length];
+      leadSpaces = Math.floor(((r * SILVER + phase * 0.5) % 1) * 3 * staggerFactor);
+    }
 
     let prevActive = false;
     let c = 0;
@@ -363,18 +386,29 @@ function applyMultiWordDistribution(
         continue;
       }
 
-      if (!prevActive && c > 0) {
-        // Re-entering foreground after cutout/border: align cleanly to next whole word start
-        cursor = (cursor + Math.floor(((c * SILVER + r * PHI) % 1) * staggerFactor * activeStreamLen)) % activeStreamLen;
-        while (
-          !multiline &&
-          cursor > 0 &&
-          !isWhitespaceGrapheme(lineTokens[(cursor - 1 + activeStreamLen) % activeStreamLen])
-        ) {
-          cursor = (cursor + 1) % activeStreamLen;
-        }
+      if (!prevActive && c > 0 && !multiline) {
+        // Re-entering portrait foreground after background gap: jump cleanly to an intact word boundary
+        cursor =
+          wordOffsets[
+            Math.floor(((c * SILVER + r * PHI) % 1) * wordOffsets.length) % wordOffsets.length
+          ];
+        leadSpaces = 0;
       }
       prevActive = true;
+
+      if (leadSpaces > 0) {
+        leadSpaces -= 1;
+        cell.glyph = " ";
+        cell.ink = 0;
+        cell.isColorEmoji = false;
+        cell.widthRatio = 0.6;
+        cell.glyphScale = 1;
+        cell.tierIdx = 1;
+        cell.tierScale = 1;
+        cell.isBold = false;
+        c += 1;
+        continue;
+      }
 
       const token = lineTokens[cursor % activeStreamLen];
       if (isWhitespaceGrapheme(token)) {
@@ -391,7 +425,7 @@ function applyMultiWordDistribution(
         continue;
       }
 
-      // Measure length of current whole word ahead in the phrase stream
+      // Measure length of complete word ahead in the phrase stream
       let wordLen = 0;
       while (
         wordLen < activeStreamLen &&
@@ -400,7 +434,6 @@ function applyMultiWordDistribution(
         wordLen += 1;
       }
 
-      // Check whole-word thinning strictly outside face/features (preserves intact words)
       if (
         !multiline &&
         mode === DISTRIBUTION_MODES.INTELLIGENT &&
@@ -433,7 +466,7 @@ function applyMultiWordDistribution(
         continue;
       }
 
-      // Render complete word cleanly glyph-by-glyph using photo luminance metrics
+      // Emit complete word intact glyph-by-glyph using fixed photographic luminance metrics
       for (let k = 0; k < wordLen && c + k < cols; k += 1) {
         const wCell = rowCells[c + k];
         if (!wCell) break;
