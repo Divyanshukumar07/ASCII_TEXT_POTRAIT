@@ -35,6 +35,7 @@ import { STUDIO_FONT_FAMILY, TextRenderer } from "./textRenderer.js";
 const FALLBACK_SCRAMBLE = ["*", "+", ":", "·", "/", "0", "1", "•"];
 const TORSO_BREATH_SLICES = 14;
 const TIER_SCALES = [0.82, 1.0, 1.14];
+const ADAPTIVE_SCALES = [0.90, 1.0, 1.08];
 
 export class PortraitRenderer {
   constructor(canvas, initialSettings) {
@@ -88,9 +89,10 @@ export class PortraitRenderer {
     this.layerScale = 1;
     this.torsoSlices = [];
 
-    // Cached vignette overlay
+    // Cached vignette overlay & reusable low-res bilinear fidelity underlay buffer
     this.vignetteLayer = createOffscreenCanvas(2, 2, false);
     this.vignetteKey = "";
+    this.underlayLayer = createOffscreenCanvas(2, 2, true);
 
     // Pre-allocated glow overlay buffers for dynamic ripples
     this.glowCapacity = 0;
@@ -305,7 +307,8 @@ export class PortraitRenderer {
         this.portrait.cells,
         this.activeStyle,
         this.portrait.layout.cols,
-        this.portrait.layout.rows
+        this.portrait.layout.rows,
+        this.textRenderer
       );
       this.rebuildLayerCaches();
     }
@@ -455,7 +458,8 @@ export class PortraitRenderer {
       this.portrait.cells,
       this.activeStyle,
       this.portrait.layout.cols,
-      this.portrait.layout.rows
+      this.portrait.layout.rows,
+      this.textRenderer
     );
     this.rebuildLayerCaches();
   }
@@ -482,9 +486,21 @@ export class PortraitRenderer {
     this.shimmerCells = [];
     let maxDelay = 0;
 
+    const useUnderlay = (style.fidelityUnderlayAlpha || 0) > 0;
+    const headUnderlayCells = useUnderlay ? [] : null;
+    const torsoUnderlayCells = useUnderlay ? [] : null;
+
     for (let i = 0; i < cells.length; i += 1) {
       const cell = cells[i];
       if (cell.delay > maxDelay) maxDelay = cell.delay;
+
+      if (useUnderlay) {
+        if (cell.lower > 0) {
+          torsoUnderlayCells.push(cell);
+        } else {
+          headUnderlayCells.push(cell);
+        }
+      }
 
       const isSpace = isWhitespaceGrapheme(cell.glyph);
       if (!isSpace) {
@@ -539,7 +555,8 @@ export class PortraitRenderer {
       offsetX,
       offsetY,
       cellW,
-      cellH
+      cellH,
+      headUnderlayCells
     );
 
     this._bakeCellLayer(
@@ -550,7 +567,8 @@ export class PortraitRenderer {
       offsetX,
       offsetY,
       cellW,
-      cellH
+      cellH,
+      torsoUnderlayCells
     );
 
     if (
@@ -584,20 +602,106 @@ export class PortraitRenderer {
     this.rebuildMosaic();
   }
 
-  _bakeCellLayer(layerObj, cellList, layerW, layerH, offsetX, offsetY, cellW, cellH) {
+  _drawFidelityUnderlay(ctx, cellList, drawX, drawY, portraitW, portraitH, cols, rows, style) {
+    const maxUnderlayAlpha = style.fidelityUnderlayAlpha || 0;
+    if (
+      maxUnderlayAlpha <= 0 ||
+      !cellList ||
+      cellList.length === 0 ||
+      cols <= 0 ||
+      rows <= 0
+    ) {
+      return;
+    }
+
+    const { canvas: uCanvas, ctx: uCtx } = this.underlayLayer;
+    if (uCanvas.width !== cols || uCanvas.height !== rows) {
+      uCanvas.width = cols;
+      uCanvas.height = rows;
+    }
+    const imgData = uCtx.createImageData(cols, rows);
+    const data = imgData.data;
+
+    for (let i = 0; i < cellList.length; i += 1) {
+      const cell = cellList[i];
+      if (cell.c < 0 || cell.r < 0 || cell.c >= cols || cell.r >= rows) continue;
+      const tone = clamp(cell.styleTone ?? cell.lum ?? 0, 0, 1);
+      if (tone < 0.16) continue;
+
+      const alpha = clamp(
+        cell.fade * maxUnderlayAlpha * Math.pow(tone, 1.35),
+        0,
+        0.25
+      );
+      if (alpha <= 0.008) continue;
+
+      const p = (cell.r * cols + cell.c) * 4;
+      if (style.tintedUnderlay && cell.underlayR !== undefined) {
+        data[p] = cell.underlayR;
+        data[p + 1] = cell.underlayG;
+        data[p + 2] = cell.underlayB;
+      } else {
+        const lumByte = clamp(Math.round(tone * 255), 0, 255);
+        data[p] = lumByte;
+        data[p + 1] = lumByte;
+        data[p + 2] = lumByte;
+      }
+      data[p + 3] = clamp(Math.round(alpha * 255), 0, 255);
+    }
+
+    uCtx.putImageData(imgData, 0, 0);
+    ctx.save();
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(uCanvas, drawX, drawY, portraitW, portraitH);
+    ctx.restore();
+  }
+
+  _bakeCellLayer(
+    layerObj,
+    cellList,
+    layerW,
+    layerH,
+    offsetX,
+    offsetY,
+    cellW,
+    cellH,
+    underlayCells = null
+  ) {
     const { canvas, ctx } = layerObj;
     canvas.width = layerW;
     canvas.height = layerH;
     ctx.setTransform(this.layerScale, 0, 0, this.layerScale, 0, 0);
     ctx.clearRect(0, 0, layerW / this.layerScale, layerH / this.layerScale);
 
+    const style = this.activeStyle;
+    if (underlayCells && (style.fidelityUnderlayAlpha || 0) > 0 && this.portrait) {
+      const { portraitW, portraitH, cols, rows } = this.portrait.layout;
+      this._drawFidelityUnderlay(
+        ctx,
+        underlayCells,
+        0,
+        0,
+        portraitW,
+        portraitH,
+        cols,
+        rows,
+        style
+      );
+    }
+
     if (cellList.length === 0) return;
 
     const baseFontSize = clamp(cellH * 1.02, 5, 36);
-    const regularFonts = TIER_SCALES.map(
+    const adaptive = Boolean(style.usesAdaptiveGlyphs);
+    const scales = adaptive ? ADAPTIVE_SCALES : TIER_SCALES;
+    const lightFonts = adaptive
+      ? scales.map((s) => `300 ${(baseFontSize * s).toFixed(2)}px ${STUDIO_FONT_FAMILY}`)
+      : null;
+    const regularFonts = scales.map(
       (s) => `500 ${(baseFontSize * s).toFixed(2)}px ${STUDIO_FONT_FAMILY}`
     );
-    const boldFonts = TIER_SCALES.map(
+    const boldFonts = scales.map(
       (s) => `700 ${(baseFontSize * s).toFixed(2)}px ${STUDIO_FONT_FAMILY}`
     );
 
@@ -607,13 +711,23 @@ export class PortraitRenderer {
     let lastFont = "";
     let lastFill = "";
     let lastAlpha = -1;
-    const style = this.activeStyle;
 
     for (let i = 0; i < cellList.length; i += 1) {
       const cell = cellList[i];
-      const targetFont = cell.isBold
-        ? boldFonts[cell.tierIdx]
-        : regularFonts[cell.tierIdx];
+      let targetFont;
+      let cellScale;
+      if (adaptive) {
+        const tIdx = cell.styleTierIdx ?? 1;
+        const w = cell.styleWeight || 500;
+        targetFont =
+          w <= 350 ? lightFonts[tIdx] : w >= 650 ? boldFonts[tIdx] : regularFonts[tIdx];
+        cellScale = cell.styleScale ?? 1;
+      } else {
+        targetFont = cell.isBold
+          ? boldFonts[cell.tierIdx]
+          : regularFonts[cell.tierIdx];
+        cellScale = cell.tierScale;
+      }
 
       if (targetFont !== lastFont) {
         ctx.font = targetFont;
@@ -636,7 +750,7 @@ export class PortraitRenderer {
         cellW,
         cellH,
         baseFontSize,
-        cell.tierScale,
+        cellScale,
         style.emojiMode,
         cell.styleTintHex,
         cell.isColorEmoji,
@@ -1092,7 +1206,7 @@ export class PortraitRenderer {
               cell.cx,
               cell.cy,
               baseFontSize,
-              cell.tierScale,
+              style.usesAdaptiveGlyphs ? (cell.styleScale ?? 1) : cell.tierScale,
               cellW
             );
             drawCalls += 1;
@@ -1360,7 +1474,7 @@ export class PortraitRenderer {
             cx,
             cy,
             baseFontSize,
-            cell.tierScale,
+            style.usesAdaptiveGlyphs ? (cell.styleScale ?? 1) : cell.tierScale,
             cellW
           );
         } else {
@@ -1405,7 +1519,7 @@ export class PortraitRenderer {
             this.glowX[g],
             this.glowY[g],
             baseFontSize,
-            cell.tierScale,
+            style.usesAdaptiveGlyphs ? (cell.styleScale ?? 1) : cell.tierScale,
             cellW
           );
           drawCalls += 1;
@@ -1486,7 +1600,7 @@ export class PortraitRenderer {
           cx,
           cy,
           baseFontSize,
-          cell.tierScale,
+          style.usesAdaptiveGlyphs ? (cell.styleScale ?? 1) : cell.tierScale,
           cellW
         );
       } else {
@@ -1524,6 +1638,7 @@ export class PortraitRenderer {
       let ch = cell.glyph;
       let tile = cell.atlasTile;
       let color = cell.styleColor;
+      let scale = style.usesAdaptiveGlyphs ? (cell.styleScale ?? 1) : cell.tierScale;
 
       if (enableTracking) {
         const src = grid[cell.r - gazeRowShift]?.[cell.c - gazeColShift];
@@ -1531,6 +1646,9 @@ export class PortraitRenderer {
           ch = src.glyph;
           tile = src.atlasTile;
           color = src.styleColor;
+          if (style.usesAdaptiveGlyphs) {
+            scale = src.styleScale ?? scale;
+          }
         }
       }
       if (enableBlink && blink > 0.04) {
@@ -1555,7 +1673,7 @@ export class PortraitRenderer {
           cell.cx,
           cell.cy,
           baseFontSize,
-          cell.tierScale,
+          scale,
           cellW
         );
       } else {
@@ -1614,6 +1732,7 @@ export class PortraitRenderer {
       let tile = cell.atlasTile;
       let color = cell.styleColor;
       let alpha = cell.styleAlpha * flicker;
+      let cellScale = style.usesAdaptiveGlyphs ? (cell.styleScale ?? 1) : cell.tierScale;
 
       if (p < 1) {
         alpha *= p;
@@ -1651,6 +1770,9 @@ export class PortraitRenderer {
             ch = src.glyph;
             tile = src.atlasTile;
             color = src.styleColor;
+            if (style.usesAdaptiveGlyphs) {
+              cellScale = src.styleScale ?? cellScale;
+            }
           }
         }
         if (enableEyeBlink && blink > 0.04) {
@@ -1714,7 +1836,7 @@ export class PortraitRenderer {
           cx,
           cy,
           baseFontSize,
-          cell.tierScale,
+          cellScale,
           cellW
         );
       } else {
@@ -1755,7 +1877,7 @@ export class PortraitRenderer {
             this.glowX[g],
             this.glowY[g],
             baseFontSize,
-            cell.tierScale,
+            style.usesAdaptiveGlyphs ? (cell.styleScale ?? 1) : cell.tierScale,
             cellW
           );
           drawCalls += 1;
@@ -1777,11 +1899,30 @@ export class PortraitRenderer {
     enableEyeTracking,
     enableEyeBlink
   ) {
-    const { cells, grid } = this.portrait;
-    const regularFonts = TIER_SCALES.map(
+    const { cells, grid, layout } = this.portrait;
+    if ((style.fidelityUnderlayAlpha || 0) > 0) {
+      this._drawFidelityUnderlay(
+        ctx,
+        cells,
+        layout.offsetX,
+        layout.offsetY,
+        layout.portraitW,
+        layout.portraitH,
+        layout.cols,
+        layout.rows,
+        style
+      );
+    }
+
+    const adaptive = Boolean(style.usesAdaptiveGlyphs);
+    const scales = adaptive ? ADAPTIVE_SCALES : TIER_SCALES;
+    const lightFonts = adaptive
+      ? scales.map((s) => `300 ${(baseFontSize * s).toFixed(2)}px ${STUDIO_FONT_FAMILY}`)
+      : null;
+    const regularFonts = scales.map(
       (s) => `500 ${(baseFontSize * s).toFixed(2)}px ${STUDIO_FONT_FAMILY}`
     );
-    const boldFonts = TIER_SCALES.map(
+    const boldFonts = scales.map(
       (s) => `700 ${(baseFontSize * s).toFixed(2)}px ${STUDIO_FONT_FAMILY}`
     );
 
@@ -1805,6 +1946,9 @@ export class PortraitRenderer {
       let color = cell.styleColor;
       let tintHex = cell.styleTintHex;
       let isColorEmoji = cell.isColorEmoji;
+      let expWeight = cell.styleWeight || 500;
+      let expTierIdx = cell.styleTierIdx ?? 1;
+      let expScale = adaptive ? (cell.styleScale ?? 1) : cell.tierScale;
 
       if (cell.eye) {
         if (enableEyeTracking) {
@@ -1814,6 +1958,11 @@ export class PortraitRenderer {
             color = src.styleColor;
             tintHex = src.styleTintHex;
             isColorEmoji = src.isColorEmoji;
+            if (adaptive) {
+              expWeight = src.styleWeight || 500;
+              expTierIdx = src.styleTierIdx ?? 1;
+              expScale = src.styleScale ?? expScale;
+            }
           }
         }
         if (enableEyeBlink && blink > 0.04) {
@@ -1832,9 +1981,15 @@ export class PortraitRenderer {
 
       if (isWhitespaceGrapheme(ch)) continue;
 
-      const targetFont = cell.isBold
-        ? boldFonts[cell.tierIdx]
-        : regularFonts[cell.tierIdx];
+      const targetFont = adaptive
+        ? expWeight <= 350
+          ? lightFonts[expTierIdx]
+          : expWeight >= 650
+            ? boldFonts[expTierIdx]
+            : regularFonts[expTierIdx]
+        : cell.isBold
+          ? boldFonts[cell.tierIdx]
+          : regularFonts[cell.tierIdx];
       if (targetFont !== lastFont) {
         ctx.font = targetFont;
         lastFont = targetFont;
@@ -1856,7 +2011,7 @@ export class PortraitRenderer {
         cellW,
         cellH,
         baseFontSize,
-        cell.tierScale,
+        expScale,
         style.emojiMode,
         tintHex,
         isColorEmoji,

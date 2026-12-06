@@ -1,11 +1,17 @@
 /**
  * Style B: 80s Retro CRT
- * Authentic 1980s black-and-white monochrome phosphor terminal aesthetic.
- * Strictly pure black background, white/grey glyphs only, subtle phosphor glow,
- * vintage horizontal scanlines, subtle flicker, and optional film grain.
+ * Authentic 1980s P4 monochrome phosphor monitor aesthetic powered by the shared
+ * Portrait Fidelity Foundation. Strictly pure black background and monochrome
+ * grayscale (R === G === B) with horizontal CRT scanlines, subtle flicker,
+ * controlled phosphor glow, and full facial recognition without square cell tiles.
  */
 
 import { clamp } from "../utils/canvas.js";
+import {
+  analyzePortraitFidelity,
+  compensateGlyphInkTone,
+  getCellFidelityTone
+} from "./portraitFidelity.js";
 
 export const retroStyle = {
   id: "retro",
@@ -18,24 +24,52 @@ export const retroStyle = {
   spotlightColor: "rgba(255, 255, 255, 0.11)",
   glowOverlayColor: "#ffffff",
   glowTint: null,
-  glowBaseAlpha: 0.52,
+  glowBaseAlpha: 0.34,
   lidColor: "#1e1e1e",
   emojiMode: "mono",
   crt: true,
-  flickerAmplitude: 0.028,
-  grainAlpha: 0.06,
-  vignetteAlpha: 0.72,
+  flickerAmplitude: 0.024,
+  grainAlpha: 0.045,
+  vignetteAlpha: 0.62,
+  usesPortraitFidelity: true,
+  usesFacialDetail: false,
+  usesAdaptiveGlyphs: false,
+  fidelityUnderlayAlpha: 0.04,
 
-  mapCell(cell) {
-    // High-contrast monochrome S-curve suitable for 80s phosphor displays
-    const raw = clamp((cell.ink - 0.04) / 0.92, 0, 1);
-    const boosted = raw * raw * (3 - 2 * raw);
-    const v = clamp(Math.round(24 + boosted * 231), 22, 255);
+  prepareContext(cells, cols, rows, textRenderer = null) {
+    return analyzePortraitFidelity(cells, cols, rows, textRenderer);
+  },
 
-    const alphaScale = 0.42 + 0.58 * Math.pow(clamp(cell.ink, 0, 1), 0.72);
+  mapCell(cell, _cols, _rows, context, textRenderer = null) {
+    const fidelityTone = getCellFidelityTone(cell, context);
+    cell.styleTone = fidelityTone;
+
+    const compTone = compensateGlyphInkTone(
+      fidelityTone,
+      cell,
+      context,
+      textRenderer,
+      0.92
+    );
+
+    // Gentle midtone phosphor curve compensating for ~26% CRT scanline attenuation
+    const phosphorTone = clamp(
+      compTone <= 0.18
+        ? compTone * 0.92
+        : compTone <= 0.78
+          ? 0.1656 + ((compTone - 0.18) / 0.6) * 0.6544
+          : 0.82 + ((compTone - 0.78) / 0.22) * 0.18,
+      0,
+      1
+    );
+
+    const v = clamp(Math.round(28 + Math.pow(phosphorTone, 0.78) * 227), 28, 255);
+    const alphaScale = 0.46 + 0.54 * Math.pow(phosphorTone, 0.7);
+
     cell.styleColor = `rgb(${v},${v},${v})`;
     cell.styleTintHex = "#ffffff";
-    // Modulate emoji alpha in mono mode using grayscale brightness
-    cell.styleAlpha = cell.isColorEmoji ? cell.fade * (v / 255) : cell.fade * alphaScale;
+    cell.styleAlpha = cell.isColorEmoji
+      ? cell.fade * (0.28 + 0.72 * (v / 255))
+      : cell.fade * alphaScale;
   }
 };

@@ -128,19 +128,27 @@ export class TextRenderer {
     }
 
     let atlasColor = cell.styleTintHex || "#ffffff";
-    if (style.emojiMode === "mono") {
-      atlasColor = "#ffffff";
-    } else if (style.id === "normal" && !cell.isColorEmoji) {
+    if (style.id === "normal" && !cell.isColorEmoji) {
       const m = cell.styleColor.match(/(\d+),(\d+),(\d+)/);
       if (m) {
         atlasColor = quantizeRgbColor(Number(m[1]), Number(m[2]), Number(m[3]), 28);
       }
+    } else if (style.usesPortraitFidelity && !cell.isColorEmoji) {
+      const m = cell.styleColor.match(/(\d+),(\d+),(\d+)/);
+      if (m) {
+        atlasColor = quantizeRgbColor(Number(m[1]), Number(m[2]), Number(m[3]), 16);
+      }
+    } else if (style.emojiMode === "mono") {
+      atlasColor = "#ffffff";
     }
 
     cell.atlasColor = atlasColor;
+    const weightArg = style.usesAdaptiveGlyphs
+      ? cell.styleWeight || 500
+      : cell.isBold;
     cell.atlasTile = this.atlas.getTile(
       cell.glyph,
-      cell.isBold,
+      weightArg,
       style.emojiMode,
       atlasColor,
       cell.isColorEmoji

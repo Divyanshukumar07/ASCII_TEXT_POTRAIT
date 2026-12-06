@@ -475,12 +475,91 @@ test("PortraitRenderer processes opaque & transparent portraits, switches modes/
   assert.equal(renderer.emojiMosaic.lastActiveCount, 0);
   renderer.updateCompositionSettings({ mosaicEnabled: true });
 
-  // Verify live style switching updates cell colors WITHOUT altering cell count or image pipeline
+  // Verify live style switching updates cell colors WITHOUT altering cell count or image pipeline,
+  // verify Clean Monochrome atlas tiles preserve grayscale shading (never pure #ffffff everywhere),
+  // and verify Original Colors produces identical live & export outputs before & after style switches
   const initialCellRef = renderer.portrait.cells[0];
+  renderer.staticHeadLayer.ctx.textCalls.length = 0;
+  renderer.torsoLayer.ctx.textCalls.length = 0;
+  renderer.setStyle(STYLE_IDS.NORMAL);
+  renderer.animation.skipReveal();
+  renderer.renderFrame(980);
+  const originalColorsBaseline = renderer.portrait.cells.map((c) => ({
+    glyph: c.glyph,
+    ink: c.ink,
+    lum: c.lum,
+    color: c.styleColor,
+    alpha: c.styleAlpha,
+    tintHex: c.styleTintHex,
+    atlasColor: c.atlasColor
+  }));
+  const normalBakedHeadBefore = renderer.staticHeadLayer.ctx.textCalls.slice();
+  const normalBakedTorsoBefore = renderer.torsoLayer.ctx.textCalls.slice();
+  const normalExportBefore = renderer.renderExportCanvas(1200).getContext().textCalls;
+
+  renderer.setStyle(STYLE_IDS.MONOCHROME);
+  const monoAtlasColors = new Set(renderer.visibleCells.map((c) => c.atlasColor));
+  assert.ok(
+    monoAtlasColors.size >= 3,
+    `Expected Clean Monochrome atlas to quantize multiple grayscale levels, got ${[...monoAtlasColors]}`
+  );
+  assert.ok(
+    !([...monoAtlasColors].length === 1 && monoAtlasColors.has("#ffffff")),
+    "Clean Monochrome must not force every cell atlas tile to pure #ffffff"
+  );
+  const monoExportAfter = renderer.renderExportCanvas(1200).getContext().textCalls;
+  assert.ok(monoExportAfter.length > 50);
+
   renderer.setStyle(STYLE_IDS.RETRO);
   assert.equal(renderer.portrait.cells[0], initialCellRef);
   assert.equal(renderer.activeStyle.background, "#000000");
   assert.equal(renderer.activeStyle.crt, true);
+  const retroAtlasColors = new Set(renderer.visibleCells.map((c) => c.atlasColor));
+  assert.ok(
+    retroAtlasColors.size >= 3,
+    `Expected Retro CRT atlas to quantize multiple grayscale levels, got ${[...retroAtlasColors]}`
+  );
+  for (const c of renderer.visibleCells) {
+    const m = c.styleColor.match(/^rgb\((\d+),(\d+),(\d+)\)$/);
+    assert.ok(m && m[1] === m[2] && m[2] === m[3], `Expected strict R=G=B in Retro CRT, got ${c.styleColor}`);
+  }
+  const retroExportAfter = renderer.renderExportCanvas(1200).getContext().textCalls;
+  assert.ok(retroExportAfter.length > 50);
+
+  renderer.setStyle(STYLE_IDS.CYBERPUNK);
+  assert.equal(renderer.activeStyle.usesPortraitFidelity, true);
+  assert.equal(renderer.activeStyle.crt, false);
+  const cyberAtlasColors = new Set(renderer.visibleCells.map((c) => c.atlasColor));
+  assert.ok(
+    cyberAtlasColors.size >= 3,
+    `Expected Cyberpunk atlas to quantize multiple neon tones, got ${[...cyberAtlasColors]}`
+  );
+  assert.ok(
+    renderer.visibleCells.some((c) => {
+      const m = c.styleColor.match(/^rgb\((\d+),(\d+),(\d+)\)$/);
+      return m && Math.max(Number(m[1]), Number(m[2]), Number(m[3])) - Math.min(Number(m[1]), Number(m[2]), Number(m[3])) >= 40;
+    }),
+    "Expected Cyberpunk to keep vivid chromatic saturation rather than monochrome"
+  );
+  const cyberExportAfter = renderer.renderExportCanvas(1200).getContext().textCalls;
+  assert.ok(cyberExportAfter.length > 50);
+
+  renderer.setStyle(STYLE_IDS.SEPIA);
+  assert.equal(renderer.activeStyle.usesPortraitFidelity, true);
+  assert.equal(renderer.activeStyle.crt, false);
+  const sepiaAtlasColors = new Set(renderer.visibleCells.map((c) => c.atlasColor));
+  assert.ok(
+    sepiaAtlasColors.size >= 3,
+    `Expected Vintage Sepia atlas to quantize multiple warm tones, got ${[...sepiaAtlasColors]}`
+  );
+  for (const c of renderer.visibleCells) {
+    const m = c.styleColor.match(/^rgb\((\d+),(\d+),(\d+)\)$/);
+    assert.ok(m, `Expected rgb() in Vintage Sepia, got ${c.styleColor}`);
+    const [r, g, b] = [Number(m[1]), Number(m[2]), Number(m[3])];
+    assert.ok(r >= g && g >= b && r - b <= 70, `Expected restrained archival sepia R>=G>=B (R-B<=70), got ${c.styleColor}`);
+  }
+  const sepiaExportAfter = renderer.renderExportCanvas(1200).getContext().textCalls;
+  assert.ok(sepiaExportAfter.length > 50);
 
   for (const styleId of Object.values(STYLE_IDS)) {
     renderer.setStyle(styleId);
@@ -488,6 +567,25 @@ test("PortraitRenderer processes opaque & transparent portraits, switches modes/
     renderer.renderFrame(1000);
     renderer.renderFrame(1033);
   }
+
+  renderer.staticHeadLayer.ctx.textCalls.length = 0;
+  renderer.torsoLayer.ctx.textCalls.length = 0;
+  renderer.setStyle(STYLE_IDS.NORMAL);
+  for (let i = 0; i < renderer.portrait.cells.length; i += 1) {
+    const c = renderer.portrait.cells[i];
+    const base = originalColorsBaseline[i];
+    assert.equal(c.glyph, base.glyph);
+    assert.equal(c.ink, base.ink);
+    assert.equal(c.lum, base.lum);
+    assert.equal(c.styleColor, base.color);
+    assert.equal(c.styleAlpha, base.alpha);
+    assert.equal(c.styleTintHex, base.tintHex);
+    assert.equal(c.atlasColor, base.atlasColor);
+  }
+  assert.deepEqual(renderer.staticHeadLayer.ctx.textCalls, normalBakedHeadBefore);
+  assert.deepEqual(renderer.torsoLayer.ctx.textCalls, normalBakedTorsoBefore);
+  const normalExportAfter = renderer.renderExportCanvas(1200).getContext().textCalls;
+  assert.deepEqual(normalExportAfter, normalExportBefore);
 
   // Test play/pause clock freeze & idle frame skipping
   renderer.updateAnimationSettings({ playing: false });

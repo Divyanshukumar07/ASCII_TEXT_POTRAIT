@@ -30,13 +30,16 @@ export class GlyphAtlas {
   }
 
   /**
-   * Retrieve or rasterize a sprite tile for (grapheme, bold, mode, colorHex).
+   * Retrieve or rasterize a sprite tile for (grapheme, weightOrBold, mode, colorHex).
+   * Accepts boolean bold flag or explicit numeric font weight (300/500/700).
    * Returns null only if atlas reaches max VRAM page limit (caller falls back safely).
    */
-  getTile(grapheme, isBold, mode, colorStr, isColorEmoji) {
+  getTile(grapheme, weightOrBold, mode, colorStr, isColorEmoji) {
+    const fontWeight =
+      typeof weightOrBold === "number" ? weightOrBold : weightOrBold ? 700 : 500;
     const colorKey =
       isColorEmoji && mode === "native" ? "native" : colorStr || "#ffffff";
-    const key = `${grapheme}|${isBold ? 1 : 0}|${mode}|${colorKey}`;
+    const key = `${grapheme}|${fontWeight}|${mode}|${colorKey}`;
     const existing = this.tiles.get(key);
     if (existing) return existing;
 
@@ -62,7 +65,7 @@ export class GlyphAtlas {
 
     ctx.save();
     ctx.clearRect(sx, sy, TILE_SIZE, TILE_SIZE);
-    ctx.font = `${isBold ? 700 : 500} ${rasterFontPx}px ${this.fontFamily}`;
+    ctx.font = `${fontWeight} ${rasterFontPx}px ${this.fontFamily}`;
     ctx.textBaseline = "middle";
     ctx.textAlign = "center";
 

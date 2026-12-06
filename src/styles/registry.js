@@ -29,9 +29,15 @@ export function getAllStyles() {
  * Re-map color/tint properties on existing cells when switching styles
  * without re-running the image processing pipeline.
  */
-export function applyStyleToCells(cells, style, cols, rows) {
+export function applyStyleToCells(cells, style, cols, rows, textRenderer = null) {
   if (!cells || cells.length === 0) return;
+  // Protected Original Colors path has no style context setup and passes (cell, cols, rows) directly
+  const context =
+    (style.usesPortraitFidelity || style.usesFacialDetail) &&
+    typeof style.prepareContext === "function"
+      ? style.prepareContext(cells, cols, rows, textRenderer)
+      : null;
   for (let i = 0; i < cells.length; i += 1) {
-    style.mapCell(cells[i], cols, rows);
+    style.mapCell(cells[i], cols, rows, context, textRenderer);
   }
 }
